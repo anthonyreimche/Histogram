@@ -8,25 +8,34 @@
 // dockable window (View ▸ Histogram).
 
 import { React, api } from "./rt";
-import type { HistogramDragPhase, HistogramZone } from "./safelight";
-import { TONAL_PARAM_RANGE, type TonalParamKey } from "./tonal-params";
+import type { HistogramProps, HistogramZone } from "./safelight";
 
-// Each histogram zone is a tonal param of the same name; dragging a zone adjusts
-// it over ~300px of horizontal travel across its full range.
-const ZONE_PARAM: Record<HistogramZone, { key: TonalParamKey; min: number; max: number }> = {
-  blacks: { key: "blacks", ...TONAL_PARAM_RANGE.blacks },
-  shadows: { key: "shadows", ...TONAL_PARAM_RANGE.shadows },
-  exposure: { key: "exposure", ...TONAL_PARAM_RANGE.exposure },
-  highlights: { key: "highlights", ...TONAL_PARAM_RANGE.highlights },
-  whites: { key: "whites", ...TONAL_PARAM_RANGE.whites },
-};
+type DragPhase = Parameters<NonNullable<HistogramProps["onAdjust"]>>[2];
+
+// Each histogram zone is the Basic slider of the same name; dragging a zone
+// covers that slider's full range over ~300px of horizontal travel, snapped to
+// that slider's step the way the slider snaps it.
 export const DRAG_REF_PX = 300;
 
 interface Drag {
-  key: TonalParamKey;
+  key: HistogramZone;
   min: number;
   max: number;
+  step: number;
   startValue: number;
+}
+
+function zoneDrag(zone: HistogramZone, startValue: number): Drag | null {
+  const spec = api.develop.controls.get(zone);
+  if (spec?.kind !== "number" || spec.min == null || spec.max == null) return null;
+  const step = spec.step ?? 10 ** -(spec.decimals ?? 0);
+  return { key: zone, min: spec.min, max: spec.max, step, startValue };
+}
+
+function snapToStep(d: Drag, value: number): number {
+  const snapped = Math.round((value - d.min) / d.step) * d.step + d.min;
+  const places = (String(d.step).split(".")[1] ?? "").length;
+  return Number(snapped.toFixed(places)) || 0;
 }
 
 // Isolated subscription so live histogram updates don't re-render the panels.
@@ -36,6 +45,7 @@ export function HistogramPanel() {
   const histogram = useDevelopStore((s) => s.histogram);
   const setParam = useDevelopStore((s) => s.setParam);
   const commitEdit = useDevelopStore((s) => s.commitEdit);
+  const resetParams = useDevelopStore((s) => s.resetParams);
   const showClipping = useDevelopStore((s) => s.showClipping);
   const toggleClipping = useDevelopStore((s) => s.toggleClipping);
   const setShowClipping = useDevelopStore((s) => s.setShowClipping);
@@ -52,11 +62,9 @@ export function HistogramPanel() {
     }
   };
 
-  const onAdjust = (zone: HistogramZone, deltaPx: number, phase: HistogramDragPhase) => {
+  const onAdjust = (zone: HistogramZone, deltaPx: number, phase: DragPhase) => {
     if (phase === "start") {
-      const cfg = ZONE_PARAM[zone];
-      const startValue = useDevelopStore.getState().params[cfg.key];
-      dragRef.current = { ...cfg, startValue };
+      dragRef.current = zoneDrag(zone, useDevelopStore.getState().params[zone]);
       return;
     }
     const d = dragRef.current;
@@ -74,7 +82,7 @@ export function HistogramPanel() {
     // move: coalesce store writes to one per frame.
     const range = d.max - d.min;
     const next = Math.min(d.max, Math.max(d.min, d.startValue + (deltaPx / DRAG_REF_PX) * range));
-    pendingRef.current = Number(next.toFixed(2));
+    pendingRef.current = snapToStep(d, next);
     if (rafRef.current == null) {
       rafRef.current = requestAnimationFrame(() => {
         rafRef.current = null;
@@ -84,9 +92,7 @@ export function HistogramPanel() {
   };
 
   const onReset = (zone: HistogramZone) => {
-    const cfg = ZONE_PARAM[zone];
-    setParam(cfg.key, 0);
-    void commitEdit("Histogram Reset");
+    void resetParams([zone], "Histogram Reset");
   };
 
   return (

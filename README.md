@@ -9,8 +9,8 @@ The Develop **Histogram** panel: a live RGB histogram of the rendered image.
   use **Clip** (J) for the whole overlay.
 - **Tonal zones:** drag across the histogram to adjust the zone under the
   pointer (Blacks, Shadows, Exposure, Highlights or Whites). A drag of about
-  300 px covers the slider's whole range, and each drag is one Undo step.
-  Double-click a zone to set it back to 0.
+  300 px covers the slider's whole range, in the slider's own steps, and each
+  drag is one Undo step. Double-click a zone to set it back to its default.
 
 The histogram itself is drawn by Safelight's own Histogram component, so it
 looks and behaves the same as everywhere else in the app.
@@ -29,8 +29,10 @@ npm run check    # all three, in that order
 ```
 
 Safelight hands the extension its own React through `api.react`, so the
-bundle never includes React. `src/safelight.d.ts` mirrors the part of the
-app's extension API the extension uses.
+bundle never includes React. `src/safelight.d.ts` is a copy of the app's
+extension types (`extension-types/safelight.d.ts`); the zone sliders' ranges
+and steps come from `api.develop.controls`, so the extension needs
+Safelight 3.2.9.
 
 ## Licence
 

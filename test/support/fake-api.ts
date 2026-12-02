@@ -1,32 +1,46 @@
-// A stand-in Safelight API over real React and zustand. The develop store holds
-// the tonal params, the histogram and the clipping overlay the way core's does,
-// and records every write. core's Histogram component is replaced by a stub that
+// A stand-in Safelight API over real React and zustand. It has only what this
+// extension uses: reading any other member throws, naming it, so a test shows
+// what to add here when the extension starts using more.
+//
+// The develop store holds the zone params, the histogram and the clipping
+// overlay the way core's does, and records every write. api.develop.controls
+// answers with the Basic sliders' specs as core's catalog gives them, which a
+// test may override. core's Histogram component is replaced by a stub that
 // keeps the props it was last rendered with, so a test can drive its callbacks
 // (a zone drag, a double-click reset, a clipping toggle) the way the real one
 // would.
 
 import * as React from "react";
-import { create } from "zustand";
+import { create, type StoreApi, type UseBoundStore } from "zustand";
 import type {
   ClippingMask,
+  DevelopControlInfo,
   DevelopParams,
-  DevelopStoreState,
+  DevelopState,
   HistogramData,
   HistogramProps,
+  HistogramZone,
   PanelContribution,
   SafelightAPI,
-  StoreApi,
 } from "../../src/safelight";
 
+type ZoneParams = Pick<DevelopParams, HistogramZone>;
+
+type FakeDevelop = Pick<
+  DevelopState,
+  "params" | "histogram" | "setParam" | "commitEdit" | "resetParams" | "showClipping" | "setShowClipping" | "toggleClipping"
+>;
+
 export type DevelopCall =
-  | { setParam: keyof DevelopParams; value: number }
+  | { setParam: keyof DevelopParams; value: DevelopParams[keyof DevelopParams] }
   | { commitEdit: string }
+  | { resetParams: (keyof DevelopParams)[]; label: string }
   | "toggleClipping"
   | { setShowClipping: ClippingMask };
 
 export interface Rig {
   api: SafelightAPI;
-  develop: StoreApi<DevelopStoreState>;
+  develop: UseBoundStore<StoreApi<FakeDevelop>>;
   /** Every develop store write, in order. */
   calls: DevelopCall[];
   panels: PanelContribution[];
@@ -35,20 +49,35 @@ export interface Rig {
   renders(): number;
 }
 
-export const DEFAULT_PARAMS: DevelopParams = {
-  exposure: 0,
-  contrast: 0,
-  highlights: 0,
-  highlightDetail: 0,
-  shadows: 0,
-  shadowDetail: 0,
-  whites: 0,
+export const DEFAULT_PARAMS: ZoneParams = {
   blacks: 0,
-  texture: 0,
-  clarity: 0,
-  dehaze: 0,
-  vibrance: 0,
-  saturation: 0,
+  shadows: 0,
+  exposure: 0,
+  highlights: 0,
+  whites: 0,
+};
+
+const signed = { min: -100, max: 100, step: 1, decimals: 0, default: 0 };
+
+/** The Basic sliders behind the zones, as core's api.develop.controls gives them. */
+export const CORE_CONTROLS: Record<HistogramZone, DevelopControlInfo> = {
+  blacks: { key: "blacks", label: "Blacks", group: "Basic", toolId: "safelight.basic", kind: "number", ...signed },
+  shadows: { key: "shadows", label: "Shadows", group: "Basic", toolId: "safelight.basic", kind: "number", ...signed },
+  exposure: {
+    key: "exposure",
+    label: "Exposure",
+    group: "Basic",
+    toolId: "safelight.basic",
+    kind: "number",
+    min: -5,
+    max: 5,
+    step: 0.1,
+    decimals: 2,
+    unit: "EV",
+    default: 0,
+  },
+  highlights: { key: "highlights", label: "Highlights", group: "Basic", toolId: "safelight.basic", kind: "number", ...signed },
+  whites: { key: "whites", label: "Whites", group: "Basic", toolId: "safelight.basic", kind: "number", ...signed },
 };
 
 export function histogramData(fill = 1): HistogramData {
@@ -56,25 +85,64 @@ export function histogramData(fill = 1): HistogramData {
   return { r: bins, g: bins, b: bins, luma: bins };
 }
 
+/** A fake of `T` from the members a test needs: reading any other member
+ *  throws, naming it. `T` is assignable to `Partial<T>`, so the assertion
+ *  narrows rather than converts. */
+export function fake<T extends object>(members: Partial<T>, path: string): T {
+  return new Proxy(members, {
+    get(obj, key, receiver) {
+      if (typeof key === "symbol" || key === "then" || key === "toJSON" || key === "$$typeof") return Reflect.get(obj, key, receiver);
+      if (!(key in obj)) throw new Error(`The fake API has no ${path}.${key}. Add it to test/support/fake-api.ts.`);
+      return Reflect.get(obj, key, receiver);
+    },
+  }) as T;
+}
+
+const zoneParams = (values: ZoneParams): DevelopParams => fake<DevelopParams>(values, "develop params");
+
+function storeOf<Full extends object, Held extends Partial<Full>>(store: UseBoundStore<StoreApi<Held>>, path: string): UseBoundStore<StoreApi<Full>> {
+  const view = (s: Held) => fake<Full>(s, path);
+  return fake<UseBoundStore<StoreApi<Full>>>(
+    Object.assign(<U>(selector: (s: Full) => U): U => store((s) => selector(view(s))), {
+      getState: () => view(store.getState()),
+      subscribe: (listener: (state: Full, prev: Full) => void) => store.subscribe((s, prev) => listener(view(s), view(prev))),
+    }),
+    `${path} store`,
+  );
+}
+
 export function fakeApi({
   params = {},
   histogram = null,
   showClipping = 0,
-}: { params?: Partial<DevelopParams>; histogram?: HistogramData | null; showClipping?: ClippingMask } = {}): Rig {
+  controls = {},
+}: {
+  params?: Partial<ZoneParams>;
+  histogram?: HistogramData | null;
+  showClipping?: ClippingMask;
+  /** Specs to answer in place of core's, by zone. */
+  controls?: Partial<Record<HistogramZone, DevelopControlInfo>>;
+} = {}): Rig {
   const calls: DevelopCall[] = [];
   const panels: PanelContribution[] = [];
+  const specs: Record<string, DevelopControlInfo> = { ...CORE_CONTROLS, ...controls };
   let lastProps: HistogramProps | null = null;
   let renderCount = 0;
 
-  const develop: StoreApi<DevelopStoreState> = create<DevelopStoreState>()((set) => ({
-    params: { ...DEFAULT_PARAMS, ...params },
+  const develop = create<FakeDevelop>()((set) => ({
+    params: zoneParams({ ...DEFAULT_PARAMS, ...params }),
     histogram,
     setParam: (key, value) => {
       calls.push({ setParam: key, value });
-      set((s) => ({ params: { ...s.params, [key]: value } }));
+      set((s) => ({ params: zoneParams({ ...s.params, [key]: value }) }));
     },
     commitEdit: async (label) => {
       calls.push({ commitEdit: label });
+    },
+    resetParams: async (keys, label) => {
+      calls.push({ resetParams: keys, label });
+      const defaults = Object.fromEntries(keys.map((k) => [k, specs[k]?.default]));
+      set((s) => ({ params: zoneParams({ ...s.params, ...defaults }) }));
     },
     showClipping,
     setShowClipping: (mode) => {
@@ -93,14 +161,26 @@ export function fakeApi({
     return React.createElement("div", { "data-testid": "histogram" });
   }
 
-  const api: SafelightAPI = {
-    version: 1,
-    extensionId: "safelight.histogram",
-    react: React,
-    registerPanel: (c) => void panels.push(c),
-    components: { Histogram },
-    stores: { useDevelopStore: develop },
-  };
+  const api = fake<SafelightAPI>(
+    {
+      version: 1,
+      extensionId: "safelight.histogram",
+      react: React,
+      registerPanel: (c) => void panels.push(c),
+      components: fake<SafelightAPI["components"]>({ Histogram }, "api.components"),
+      develop: fake<SafelightAPI["develop"]>(
+        {
+          controls: {
+            list: () => Object.values(specs).map((c) => ({ ...c })),
+            get: (key) => (key in specs ? { ...specs[key] } : undefined),
+          },
+        },
+        "api.develop",
+      ),
+      stores: fake<SafelightAPI["stores"]>({ useDevelopStore: storeOf<DevelopState, FakeDevelop>(develop, "develop state") }, "api.stores"),
+    },
+    "api",
+  );
 
   return {
     api,

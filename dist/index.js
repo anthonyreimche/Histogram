@@ -3,117 +3,51 @@ var e, t;
 function n(n) {
 	t = n, e = n.react;
 }
-//#endregion
-//#region src/tonal-params.ts
-var r = {
-	exposure: {
-		min: -5,
-		max: 5
-	},
-	contrast: {
-		min: -100,
-		max: 100
-	},
-	highlights: {
-		min: -100,
-		max: 100
-	},
-	highlightDetail: {
-		min: -100,
-		max: 100
-	},
-	shadows: {
-		min: -100,
-		max: 100
-	},
-	shadowDetail: {
-		min: -100,
-		max: 100
-	},
-	whites: {
-		min: -100,
-		max: 100
-	},
-	blacks: {
-		min: -100,
-		max: 100
-	},
-	texture: {
-		min: -100,
-		max: 100
-	},
-	clarity: {
-		min: -100,
-		max: 100
-	},
-	dehaze: {
-		min: -100,
-		max: 100
-	},
-	vibrance: {
-		min: -100,
-		max: 100
-	},
-	saturation: {
-		min: -100,
-		max: 100
-	}
-}, i = {
-	blacks: {
-		key: "blacks",
-		...r.blacks
-	},
-	shadows: {
-		key: "shadows",
-		...r.shadows
-	},
-	exposure: {
-		key: "exposure",
-		...r.exposure
-	},
-	highlights: {
-		key: "highlights",
-		...r.highlights
-	},
-	whites: {
-		key: "whites",
-		...r.whites
-	}
-};
+function r(e, n) {
+	let r = t.develop.controls.get(e);
+	if (r?.kind !== "number" || r.min == null || r.max == null) return null;
+	let i = r.step ?? 10 ** -(r.decimals ?? 0);
+	return {
+		key: e,
+		min: r.min,
+		max: r.max,
+		step: i,
+		startValue: n
+	};
+}
+function i(e, t) {
+	let n = Math.round((t - e.min) / e.step) * e.step + e.min, r = (String(e.step).split(".")[1] ?? "").length;
+	return Number(n.toFixed(r)) || 0;
+}
 function a() {
-	let { Histogram: n } = t.components, r = t.stores.useDevelopStore, a = r((e) => e.histogram), o = r((e) => e.setParam), s = r((e) => e.commitEdit), c = r((e) => e.showClipping), l = r((e) => e.toggleClipping), u = r((e) => e.setShowClipping), d = e.useRef(null), f = e.useRef(null), p = e.useRef(null), m = () => {
-		let e = d.current;
-		e && f.current != null && (o(e.key, f.current), f.current = null);
+	let { Histogram: n } = t.components, a = t.stores.useDevelopStore, o = a((e) => e.histogram), s = a((e) => e.setParam), c = a((e) => e.commitEdit), l = a((e) => e.resetParams), u = a((e) => e.showClipping), d = a((e) => e.toggleClipping), f = a((e) => e.setShowClipping), p = e.useRef(null), m = e.useRef(null), h = e.useRef(null), g = () => {
+		let e = p.current;
+		e && m.current != null && (s(e.key, m.current), m.current = null);
 	};
 	return /* @__PURE__ */ e.createElement(n, {
-		data: a,
+		data: o,
 		onAdjust: (e, t, n) => {
 			if (n === "start") {
-				let t = i[e], n = r.getState().params[t.key];
-				d.current = {
-					...t,
-					startValue: n
-				};
+				p.current = r(e, a.getState().params[e]);
 				return;
 			}
-			let a = d.current;
-			if (!a) return;
+			let o = p.current;
+			if (!o) return;
 			if (n === "end") {
-				p.current != null && (cancelAnimationFrame(p.current), p.current = null), m(), d.current = null, s("Histogram");
+				h.current != null && (cancelAnimationFrame(h.current), h.current = null), g(), p.current = null, c("Histogram");
 				return;
 			}
-			let o = a.max - a.min, c = Math.min(a.max, Math.max(a.min, a.startValue + t / 300 * o));
-			f.current = Number(c.toFixed(2)), p.current ??= requestAnimationFrame(() => {
-				p.current = null, m();
+			let s = o.max - o.min, l = Math.min(o.max, Math.max(o.min, o.startValue + t / 300 * s));
+			m.current = i(o, l), h.current ??= requestAnimationFrame(() => {
+				h.current = null, g();
 			});
 		},
 		onReset: (e) => {
-			let t = i[e];
-			o(t.key, 0), s("Histogram Reset");
+			l([e], "Histogram Reset");
 		},
-		showClipping: c,
-		onToggleClipping: l,
-		onSetClipping: u
+		showClipping: u,
+		onToggleClipping: d,
+		onSetClipping: f
 	});
 }
 //#endregion

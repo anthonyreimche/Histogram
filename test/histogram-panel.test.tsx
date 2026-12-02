@@ -1,16 +1,17 @@
 // The Histogram panel over a real zustand develop store, with core's Histogram
 // component stubbed to the props it receives: the panel hands it the live
 // histogram and clipping overlay, turns a zone drag into the zone's tonal param
-// (full range over 300 px, clamped, two decimals, one store write per frame,
-// one history step per drag) and a zone double-click into a reset to 0. The
+// (its slider's full range over 300 px, clamped, snapped to its slider's step, as
+// core's api.develop.controls gives them, one store write per frame, one history
+// step per drag) and a zone double-click into core's reset of that param. The
 // frame clock is a recorder the test runs by hand.
 
 import { act, cleanup, render } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { DRAG_REF_PX, HistogramPanel } from "../src/HistogramPanel";
 import { React, initRuntime } from "../src/rt";
-import type { ClippingMask, DevelopParams, HistogramData, HistogramZone } from "../src/safelight";
-import { fakeApi, histogramData, type Rig } from "./support/fake-api";
+import type { ClippingMask, DevelopControlInfo, DevelopParams, HistogramData, HistogramZone } from "../src/safelight";
+import { CORE_CONTROLS, fakeApi, histogramData, type Rig } from "./support/fake-api";
 
 let frames: Map<number, FrameRequestCallback>;
 let nextFrame: number;
@@ -38,7 +39,12 @@ function runFrames(): void {
 }
 
 function mount(
-  options: { params?: Partial<DevelopParams>; histogram?: HistogramData | null; showClipping?: ClippingMask } = {},
+  options: {
+    params?: Partial<Pick<DevelopParams, HistogramZone>>;
+    histogram?: HistogramData | null;
+    showClipping?: ClippingMask;
+    controls?: Partial<Record<HistogramZone, DevelopControlInfo>>;
+  } = {},
 ): Rig {
   const rig = fakeApi(options);
   initRuntime(rig.api);
@@ -122,11 +128,69 @@ describe("HistogramPanel", () => {
     expect(rig.develop.getState().params.exposure).toBe(-5);
   });
 
-  it("rounds to two decimals", () => {
-    const rig = mount();
-    drag(rig, "exposure", 1);
+  it("takes each zone's range from core's slider spec", () => {
+    const rig = mount({ controls: { shadows: { ...CORE_CONTROLS.shadows, min: -50, max: 50 } } });
+    drag(rig, "shadows", 30);
     runFrames();
-    expect(rig.calls).toEqual([{ setParam: "exposure", value: 0.03 }]);
+    expect(rig.calls).toEqual([{ setParam: "shadows", value: 10 }]);
+    drag(rig, "shadows", 900);
+    runFrames();
+    expect(rig.develop.getState().params.shadows).toBe(50);
+  });
+
+  it("takes each zone's step from core's slider spec", () => {
+    const rig = mount({ controls: { exposure: { ...CORE_CONTROLS.exposure, step: 0.25 } } });
+    drag(rig, "exposure", 11);
+    runFrames();
+    expect(rig.calls).toEqual([{ setParam: "exposure", value: 0.25 }]);
+  });
+
+  it("falls back to the printed precision when core gives no step", () => {
+    const rig = mount({ controls: { exposure: { ...CORE_CONTROLS.exposure, step: undefined, decimals: 1 } } });
+    drag(rig, "exposure", 4);
+    runFrames();
+    expect(rig.calls).toEqual([{ setParam: "exposure", value: 0.1 }]);
+  });
+
+  it("leaves a zone alone when core has no numeric slider for it", () => {
+    const rig = mount({ controls: { whites: { ...CORE_CONTROLS.whites, kind: "id", min: undefined, max: undefined } } });
+    drag(rig, "whites", 30);
+    endDrag(rig, "whites", 30);
+    runFrames();
+    expect(rig.calls).toEqual([]);
+  });
+
+  it("snaps exposure to the slider's 0.1 step, as the Basic slider stores it", () => {
+    const rig = mount();
+    drag(rig, "exposure", 37);
+    runFrames();
+    expect(rig.develop.getState().params.exposure).toBe(1.2);
+    drag(rig, "exposure", 50);
+    runFrames();
+    expect(rig.develop.getState().params.exposure).toBe(2.9);
+    drag(rig, "exposure", -1);
+    runFrames();
+    expect(rig.develop.getState().params.exposure).toBe(2.9);
+  });
+
+  it("snaps the ±100 zones to whole numbers", () => {
+    const rig = mount();
+    drag(rig, "shadows", 1);
+    runFrames();
+    expect(rig.calls).toEqual([{ setParam: "shadows", value: 1 }]);
+    cleanup();
+    const blacks = mount();
+    drag(blacks, "blacks", -1);
+    runFrames();
+    expect(blacks.calls).toEqual([{ setParam: "blacks", value: -1 }]);
+  });
+
+  it("writes 0, not -0, when a small move rounds away", () => {
+    const rig = mount();
+    drag(rig, "highlights", -0.5);
+    runFrames();
+    expect(rig.calls).toEqual([{ setParam: "highlights", value: 0 }]);
+    expect(Object.is(rig.develop.getState().params.highlights, 0)).toBe(true);
   });
 
   it("writes the store once per frame, with the latest move", () => {
@@ -178,10 +242,10 @@ describe("HistogramPanel", () => {
     expect(rig.develop.getState().params.exposure).toBe(0);
   });
 
-  it("resets a double-clicked zone's param to 0 as a 'Histogram Reset' step", () => {
+  it("resets a double-clicked zone's param through core as a 'Histogram Reset' step", () => {
     const rig = mount({ params: { shadows: 40 } });
     act(() => rig.histogram().onReset?.("shadows"));
-    expect(rig.calls).toEqual([{ setParam: "shadows", value: 0 }, { commitEdit: "Histogram Reset" }]);
+    expect(rig.calls).toEqual([{ resetParams: ["shadows"], label: "Histogram Reset" }]);
     expect(rig.develop.getState().params.shadows).toBe(0);
   });
 

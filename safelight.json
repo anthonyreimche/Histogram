@@ -1,7 +1,7 @@
 {
   "id": "safelight.histogram",
   "name": "Histogram",
-  "version": "1.0.2",
+  "version": "1.0.3",
   "description": "Live RGB histogram of the rendered image.",
   "author": "Anthony Reimche",
   "main": "dist/index.js",
@@ -10,5 +10,5 @@
   "keywords": ["histogram", "clipping", "exposure", "levels", "tonal"],
   "repository": "anthonyreimche/Histogram",
   "worksWith": ["anthonyreimche/Develop"],
-  "minAppVersion": "3.2.0"
+  "minAppVersion": "3.2.9"
 }
