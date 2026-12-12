@@ -18,6 +18,10 @@ looks and behaves the same as everywhere else in the app.
 Until Safelight 3.2.0 this panel was built in. It keeps the built-in panel's
 id (`core.histogram`), so layouts saved before then keep it where it was.
 
+## Languages
+
+From 1.1.0, on Safelight 3.2.11 or newer, the panel's title follows Safelight's language: English, French, German, Simplified Chinese and Traditional Chinese. The translations are in `locales/`, keyed by the English text. The histogram's own controls are Safelight's, which it translates. Undo's step names stay in English, because they are saved with the edit.
+
 ## Development
 
 ```bash

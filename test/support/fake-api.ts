@@ -47,6 +47,8 @@ export interface Rig {
   /** The props core's Histogram was last rendered with; throws before a render. */
   histogram(): HistogramProps;
   renders(): number;
+  /** Every key the extension asked api.i18n for, in any language. */
+  asked: Set<string>;
 }
 
 export const DEFAULT_PARAMS: ZoneParams = {
@@ -79,6 +81,10 @@ export const CORE_CONTROLS: Record<HistogramZone, DevelopControlInfo> = {
   highlights: { key: "highlights", label: "Highlights", group: "Basic", toolId: "safelight.basic", kind: "number", ...signed },
   whites: { key: "whites", label: "Whites", group: "Basic", toolId: "safelight.basic", kind: "number", ...signed },
 };
+
+/** Fills `{name}` placeholders the way core does; plural forms aren't needed here. */
+const fill = (text: string, values?: Readonly<Record<string, string | number>>): string =>
+  text.replace(/\{(\w+)\}/g, (token, name: string) => (values?.[name] === undefined ? token : String(values[name])));
 
 export function histogramData(fill = 1): HistogramData {
   const bins = new Uint32Array(256).fill(fill);
@@ -116,13 +122,23 @@ export function fakeApi({
   histogram = null,
   showClipping = 0,
   controls = {},
+  language = "en",
+  messages = {},
 }: {
   params?: Partial<ZoneParams>;
   histogram?: HistogramData | null;
   showClipping?: ClippingMask;
   /** Specs to answer in place of core's, by zone. */
   controls?: Partial<Record<HistogramZone, DevelopControlInfo>>;
+  /** The interface's language, and its messages by English key. */
+  language?: string;
+  messages?: Record<string, string>;
 } = {}): Rig {
+  const asked = new Set<string>();
+  const t = (key: string, values?: Readonly<Record<string, string | number>>): string => {
+    asked.add(key);
+    return fill(messages[key] ?? key, values);
+  };
   const calls: DevelopCall[] = [];
   const panels: PanelContribution[] = [];
   const specs: Record<string, DevelopControlInfo> = { ...CORE_CONTROLS, ...controls };
@@ -167,6 +183,13 @@ export function fakeApi({
       extensionId: "safelight.histogram",
       react: React,
       registerPanel: (c) => void panels.push(c),
+      i18n: {
+        t,
+        useT: () => t,
+        language: () => language,
+        useLanguage: () => language,
+        onChange: () => () => {},
+      },
       components: fake<SafelightAPI["components"]>({ Histogram }, "api.components"),
       develop: fake<SafelightAPI["develop"]>(
         {
@@ -192,5 +215,6 @@ export function fakeApi({
       return lastProps;
     },
     renders: () => renderCount,
+    asked,
   };
 }

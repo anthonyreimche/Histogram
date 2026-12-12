@@ -14,7 +14,8 @@
     "isolatedModules": true,
     "skipLibCheck": true,
     "noEmit": true,
-    "types": ["react", "node"]
+    "types": ["react", "node"],
+    "resolveJsonModule": true
   },
   "include": ["src", "test"]
 }
